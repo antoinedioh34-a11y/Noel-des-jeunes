@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const WAVE_API = "https://api.wave.com";
+export const WAVE_MERCHANT_PAYMENT_URL = "https://pay.wave.com/m/M_sn_0q2Zk8HncpAV";
 
 export type WaveSession = {
   id: string;

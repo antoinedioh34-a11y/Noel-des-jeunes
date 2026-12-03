@@ -133,9 +133,9 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...buyer, ticketTypeId: selectedType, recipients: people, acceptedTerms: accepted }),
       });
-      const result = await response.json() as { error?: string; checkoutUrl?: string };
-      if (!response.ok || !result.checkoutUrl) throw new Error(result.error ?? "Impossible de démarrer le paiement.");
-      window.location.assign(result.checkoutUrl);
+      const result = await response.json() as { error?: string; orderUrl?: string };
+      if (!response.ok || !result.orderUrl) throw new Error(result.error ?? "Impossible de démarrer le paiement.");
+      window.location.assign(result.orderUrl);
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : "Une erreur est survenue. Veuillez réessayer.");
       setBusy(false);
@@ -350,7 +350,7 @@ export default function Home() {
               </label>
               {error && <p role="alert" className="mt-4 rounded-xl border border-red-400/20 bg-red-400/[.08] px-4 py-3 text-sm text-red-200">{error}</p>}
               <button disabled={busy} type="submit" className="gold-button mt-5 flex w-full items-center justify-center gap-2 rounded-full px-5 py-4 text-xs font-extrabold tracking-[.1em] disabled:cursor-wait disabled:opacity-60">{busy ? "CONNEXION À WAVE…" : "CONTINUER VERS LE PAIEMENT"} <ArrowRight size={16} /></button>
-              <p className="mt-3 text-center text-[10px] text-slate-500">Billet émis uniquement après confirmation par Wave. Paiement en FCFA (XOF).</p>
+              <p className="mt-3 text-center text-[10px] text-slate-500">Le montant sera à saisir sur Wave. Billet émis après vérification du paiement. Paiement en FCFA (XOF).</p>
             </form>
           </motion.div>
         </motion.div>}

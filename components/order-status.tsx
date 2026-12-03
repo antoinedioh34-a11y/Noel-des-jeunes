@@ -3,11 +3,14 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, Clock3, Download, Home, LoaderCircle, Share2, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, Clock3, Download, Home, LoaderCircle, Share2, XCircle } from "lucide-react";
 
 type OrderInfo = {
   status: "PENDING" | "PAID" | "CANCELLED" | "FAILED";
   totalAmount: number;
+  reference: string;
+  paymentUrl: string | null;
+  autoVerify: boolean;
   eventDate: string;
   buyer: { firstName: string; lastName: string };
   tickets: { id: string; number: string; firstName: string; lastName: string; type: string; price: number; pdfUrl: string }[];
@@ -20,6 +23,7 @@ export default function OrderStatus() {
   const access = params.get("access") ?? "";
   const [order, setOrder] = useState<OrderInfo | null>(null);
   const [error, setError] = useState("");
+  const [refreshCount, setRefreshCount] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -33,7 +37,7 @@ export default function OrderStatus() {
         if (!active) return;
         setOrder(data);
         setError("");
-        if (data.status === "PENDING") timer = setTimeout(check, 5000);
+        if (data.status === "PENDING" && data.autoVerify) timer = setTimeout(check, 5000);
       } catch (issue) {
         if (!active) return;
         setError(issue instanceof Error ? issue.message : "Vérification momentanément indisponible.");
@@ -43,7 +47,7 @@ export default function OrderStatus() {
     if (reference && access) void check();
     else setError("Le lien de commande est incomplet. Vérifiez le lien reçu après votre achat.");
     return () => { active = false; clearTimeout(timer); };
-  }, [reference, access]);
+  }, [reference, access, refreshCount]);
 
   const paid = order?.status === "PAID";
   const cancelled = order?.status === "CANCELLED" || order?.status === "FAILED";
@@ -81,10 +85,29 @@ export default function OrderStatus() {
           <p className="mt-3 text-sm leading-6 text-slate-300">La session de paiement a été annulée ou a expiré. Aucun ticket n’a été émis. Vous pouvez recommencer votre réservation.</p>
         </> : <>
           <Clock3 className="mx-auto text-[#e3c56f]" size={42} />
-          <h1 className="serif mt-4 text-3xl font-bold text-white">Vérification du paiement</h1>
-          <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-slate-300">Nous vérifions l’état de votre paiement directement auprès de Wave. Cette page ne confirme pas le paiement à elle seule.</p>
+          <h1 className="serif mt-4 text-3xl font-bold text-white">{order?.autoVerify ? "Vérification du paiement" : "Commande enregistrée"}</h1>
+          <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-slate-300">
+            {order?.autoVerify
+              ? "Nous vérifions l’état de votre paiement directement auprès de Wave. Cette page ne confirme pas le paiement à elle seule."
+              : "Réglez le montant exact ci-dessous avec le lien marchand Wave. Le paiement devra ensuite être confirmé avant l’émission des tickets."}
+          </p>
+          {order && !order.autoVerify && <>
+            <div className="mt-5 rounded-2xl border border-[#d9b45b]/20 bg-[#d9b45b]/[.05] p-4 text-left">
+              <p className="text-xs text-slate-400">Montant à payer</p>
+              <p className="mt-1 text-2xl font-bold text-[#f0d384]">{money(order.totalAmount)} FCFA</p>
+              <p className="mt-3 text-xs text-slate-400">Référence de commande</p>
+              <p className="mt-1 break-all font-mono text-xs text-white">{order.reference}</p>
+            </div>
+            {order.paymentUrl && <a href={order.paymentUrl} className="gold-button mt-5 inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs font-bold">
+              Payer avec Wave <ArrowRight size={15} />
+            </a>}
+            <p className="mt-4 text-xs leading-5 text-amber-100/70">Si Wave vous demande le montant, saisissez celui indiqué ci-dessus. Conservez la référence : votre commande reste en attente jusqu’à confirmation du paiement.</p>
+            <button onClick={() => setRefreshCount((count) => count + 1)} className="outline-button mt-4 rounded-full px-5 py-3 text-xs font-bold">
+              J’ai payé — actualiser le statut
+            </button>
+          </>}
           {error && <p role="alert" className="mt-5 rounded-xl border border-red-300/20 bg-red-300/[.06] p-3 text-xs text-red-200">{error}</p>}
-          {order?.status === "PENDING" && <div className="mt-5 inline-flex items-center gap-2 text-xs text-slate-500"><LoaderCircle className="animate-spin" size={14} /> Vérification en cours…</div>}
+          {order?.status === "PENDING" && order.autoVerify && <div className="mt-5 inline-flex items-center gap-2 text-xs text-slate-500"><LoaderCircle className="animate-spin" size={14} /> Vérification en cours…</div>}
         </>}
         <div className="mt-7"><Link href="/" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-400 hover:text-white"><Home size={15} /> Retour à l’accueil</Link></div>
       </section>

@@ -5,7 +5,6 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { newSecret, sha256 } from "@/lib/security";
 import { rateLimit, requestAddress } from "@/lib/rate-limit";
-import { WaveSession, waveRequest } from "@/lib/wave";
 
 export const runtime = "nodejs";
 
@@ -38,15 +37,8 @@ export async function POST(request: Request) {
   if (!rateLimit(`checkout:${ip}`, 8, 10 * 60 * 1000)) {
     return NextResponse.json({ error: "Trop de tentatives. Veuillez réessayer dans quelques minutes." }, { status: 429 });
   }
-  if (!process.env.WAVE_API_KEY) {
-    return NextResponse.json({ error: "Le paiement Wave n’est pas encore configuré. Contactez les organisateurs pour acheter votre ticket." }, { status: 503 });
-  }
   if (!process.env.AUTH_SECRET || process.env.AUTH_SECRET.length < 32) {
     return NextResponse.json({ error: "La configuration sécurisée des billets est incomplète." }, { status: 503 });
-  }
-  const appUrl = process.env.APP_URL;
-  if (!appUrl || (process.env.NODE_ENV === "production" && !appUrl.startsWith("https://"))) {
-    return NextResponse.json({ error: "L’adresse sécurisée du site n’est pas configurée." }, { status: 503 });
   }
 
   const parsed = checkoutSchema.safeParse(await request.json().catch(() => null));
@@ -58,7 +50,7 @@ export async function POST(request: Request) {
   try {
     const orderKey = newSecret();
     const reference = `NDJ-${randomUUID()}`;
-    const created = await prisma.$transaction(async (tx) => {
+    await prisma.$transaction(async (tx) => {
       const ticketType = await tx.ticketType.findFirst({ where: { id: data.ticketTypeId, active: true } });
       if (!ticketType) throw new Error("Cette catégorie de ticket n’est plus disponible.");
 
@@ -93,7 +85,7 @@ export async function POST(request: Request) {
           email: data.email || null,
         },
       });
-      const order = await tx.order.create({
+      await tx.order.create({
         data: {
           reference,
           accessTokenHash: sha256(orderKey),
@@ -103,46 +95,12 @@ export async function POST(request: Request) {
           payment: { create: { amount: totalAmount, status: PaymentStatus.PENDING } },
         },
       });
-      return { order, totalAmount };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
-    const successUrl = new URL("/commande", appUrl);
-    successUrl.searchParams.set("reference", reference);
-    successUrl.searchParams.set("access", orderKey);
-    const errorUrl = new URL("/commande", appUrl);
-    errorUrl.searchParams.set("reference", reference);
-    errorUrl.searchParams.set("access", orderKey);
-    errorUrl.searchParams.set("retour", "erreur");
-
-    try {
-      const session = await waveRequest<WaveSession>("/v1/checkout/sessions", {
-        method: "POST",
-        body: {
-          amount: String(created.totalAmount),
-          currency: "XOF",
-          client_reference: reference,
-          success_url: successUrl.toString(),
-          error_url: errorUrl.toString(),
-        },
-      });
-      if (session.amount !== String(created.totalAmount) || session.currency !== "XOF" ||
-          session.client_reference !== reference || !session.id || !session.wave_launch_url) {
-        throw new Error("Wave a renvoyé une session de paiement incohérente.");
-      }
-      const launch = new URL(session.wave_launch_url);
-      if (launch.protocol !== "https:" || (launch.hostname !== "wave.com" && !launch.hostname.endsWith(".wave.com"))) {
-        throw new Error("Lien de paiement Wave invalide.");
-      }
-      await prisma.$transaction([
-        prisma.order.update({ where: { id: created.order.id }, data: { waveSessionId: session.id } }),
-        prisma.payment.updateMany({ where: { orderId: created.order.id }, data: { transactionId: `checkout-${session.id}` } }),
-      ]);
-      return NextResponse.json({ checkoutUrl: session.wave_launch_url });
-    } catch (error) {
-      await prisma.order.update({ where: { id: created.order.id }, data: { status: PaymentStatus.FAILED } });
-      await prisma.payment.updateMany({ where: { orderId: created.order.id }, data: { status: PaymentStatus.FAILED } });
-      throw error;
-    }
+    const orderUrl = new URLSearchParams({ reference, access: orderKey });
+    return NextResponse.json({
+      orderUrl: `/commande?${orderUrl.toString()}`,
+    });
   } catch (error) {
     console.error("Checkout creation failed", error);
     const message = error instanceof Error ? error.message : "Le paiement n’a pas pu être démarré. Veuillez réessayer.";

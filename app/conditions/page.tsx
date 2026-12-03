@@ -9,7 +9,7 @@ export default function ConditionsPage() {
         <div className="mt-6 space-y-4 text-sm leading-7 text-slate-300">
           <p>Chaque ticket donne droit à une entrée à la soirée Noël des jeunes du 26 décembre à 20h, à la Paroisse Saint Joseph Ouvrier de Sibassor.</p>
           <p>Un ticket est nominatif et ne peut être utilisé qu’une seule fois. Le QR code est vérifié à l’entrée. Le détenteur doit pouvoir présenter son ticket numérique ou imprimé.</p>
-          <p>La commande est confirmée uniquement après vérification du paiement par Wave. Une redirection ou une capture d’écran ne constitue pas une preuve de paiement. Les tickets ne sont générés qu’après cette confirmation.</p>
+          <p>Le montant de la commande est affiché avant l’ouverture du lien marchand Wave. La commande reste en attente jusqu’à vérification effective du paiement. Une redirection ou une capture d’écran ne constitue pas une preuve de paiement. Les tickets ne sont générés qu’après confirmation.</p>
           <p>En cas de difficulté, contactez les organisateurs de la paroisse. Les informations personnelles collectées sont utilisées pour traiter la commande et vérifier l’accès à l’événement.</p>
         </div>
       </article>

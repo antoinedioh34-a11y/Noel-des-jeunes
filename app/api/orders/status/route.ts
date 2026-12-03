@@ -3,6 +3,7 @@ import { PaymentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sha256, safeEqual } from "@/lib/security";
 import { refreshOrderPayment } from "@/lib/payments";
+import { WAVE_MERCHANT_PAYMENT_URL } from "@/lib/wave";
 
 export const runtime = "nodejs";
 
@@ -29,8 +30,10 @@ export async function GET(request: Request) {
     return NextResponse.json({
       status: current.status,
       totalAmount: current.totalAmount,
-      eventDate: (await prisma.eventSettings.findUnique({ where: { id: "event" } }))?.eventDate.toISOString() ?? "2026-12-26T20:00:00.000Z",
       reference: current.reference,
+      paymentUrl: current.status === PaymentStatus.PENDING && !current.waveSessionId ? WAVE_MERCHANT_PAYMENT_URL : null,
+      autoVerify: Boolean(current.waveSessionId),
+      eventDate: (await prisma.eventSettings.findUnique({ where: { id: "event" } }))?.eventDate.toISOString() ?? "2026-12-26T20:00:00.000Z",
       buyer: { firstName: current.user.firstName, lastName: current.user.lastName },
       tickets: current.tickets.map((ticket) => ({
         id: ticket.id,
