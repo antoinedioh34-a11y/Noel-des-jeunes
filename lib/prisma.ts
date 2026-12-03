@@ -1,6 +1,9 @@
 import { PrismaClient } from "@prisma/client";
+import { configureDatabaseUrl } from "@/lib/database-url";
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+
+configureDatabaseUrl();
 
 export const prisma =
   globalForPrisma.prisma ??

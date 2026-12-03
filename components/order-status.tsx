@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowRight, CheckCircle2, Clock3, Download, Home, LoaderCircle, Share2, XCircle } from "lucide-react";
 
 type OrderInfo = {
@@ -12,8 +13,9 @@ type OrderInfo = {
   paymentUrl: string | null;
   autoVerify: boolean;
   eventDate: string;
+  contactPhone: string;
   buyer: { firstName: string; lastName: string };
-  tickets: { id: string; number: string; firstName: string; lastName: string; type: string; price: number; pdfUrl: string }[];
+  tickets: { id: string; number: string; firstName: string; lastName: string; type: string; price: number; imageUrl: string; pdfUrl: string }[];
 };
 const money = (value: number) => new Intl.NumberFormat("fr-FR").format(value);
 
@@ -37,7 +39,7 @@ export default function OrderStatus() {
         if (!active) return;
         setOrder(data);
         setError("");
-        if (data.status === "PENDING" && data.autoVerify) timer = setTimeout(check, 5000);
+        if (data.status === "PENDING") timer = setTimeout(check, data.autoVerify ? 5000 : 15000);
       } catch (issue) {
         if (!active) return;
         setError(issue instanceof Error ? issue.message : "Vérification momentanément indisponible.");
@@ -53,7 +55,8 @@ export default function OrderStatus() {
   const cancelled = order?.status === "CANCELLED" || order?.status === "FAILED";
   const share = (ticket: NonNullable<OrderInfo>["tickets"][number]) => {
     const text = `Mon ticket ${ticket.number} pour le Noël des jeunes — 26 décembre à 20h, Sibassor.`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${window.location.href}`)}`, "_blank", "noopener,noreferrer");
+    const imageUrl = new URL(ticket.imageUrl, window.location.origin).toString();
+    window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${imageUrl}`)}`, "_blank", "noopener,noreferrer");
   };
 
   return (
@@ -63,7 +66,7 @@ export default function OrderStatus() {
         {!order && !error && <LoaderCircle className="mx-auto animate-spin text-[#d9b45b]" size={38} />}
         {paid ? <>
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-400/10 text-emerald-300"><CheckCircle2 size={38} /></div>
-          <p className="mt-5 text-xs font-bold uppercase tracking-[.22em] text-[#d9b45b]">Paiement confirmé par Wave</p>
+          <p className="mt-5 text-xs font-bold uppercase tracking-[.22em] text-[#d9b45b]">Paiement validé</p>
           <h1 className="serif mt-2 text-4xl font-bold text-white sm:text-5xl">Félicitations !</h1>
           <p className="mx-auto mt-4 max-w-md text-sm leading-6 text-slate-300">Votre paiement a été effectué avec succès. Vos tickets pour le Noël des jeunes du {new Date(order.eventDate).toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Africa/Dakar" })} sont disponibles.</p>
           <div className="mt-6 rounded-2xl border border-white/[.08] bg-white/[.035] p-4 text-left">
@@ -72,10 +75,15 @@ export default function OrderStatus() {
           </div>
           <div className="mt-4 grid gap-3 text-left">
             {order.tickets.map((ticket) => <article key={ticket.id} className="rounded-2xl border border-[#d9b45b]/20 bg-[#06162d]/60 p-4 sm:flex sm:items-center sm:justify-between">
-              <div><p className="font-semibold text-white">{ticket.firstName} {ticket.lastName}</p><p className="mt-1 text-xs text-slate-400">{ticket.number} · {ticket.type} · {money(ticket.price)} FCFA</p></div>
-              <div className="mt-3 flex gap-2 sm:mt-0">
-                <a href={ticket.pdfUrl} className="gold-button inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold"><Download size={14} /> PDF</a>
-                <button onClick={() => share(ticket)} className="outline-button inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold"><Share2 size={14} /> WhatsApp</button>
+              <Image src={ticket.imageUrl} alt={`Billet ${ticket.number}`} width={360} height={900} unoptimized className="mx-auto h-auto w-full max-w-[300px] rounded-xl sm:mx-0" />
+              <div className="mt-4 sm:ml-5 sm:mt-0">
+                <p className="font-semibold text-white">{ticket.firstName} {ticket.lastName}</p>
+                <p className="mt-1 text-xs text-slate-400">{ticket.number} · {ticket.type} · {money(ticket.price)} FCFA</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <a href={ticket.imageUrl} download={`${ticket.number}.png`} className="gold-button inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold"><Download size={14} /> Télécharger le billet (image)</a>
+                  <a href={ticket.pdfUrl} className="outline-button inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold"><Download size={14} /> PDF</a>
+                  <button onClick={() => share(ticket)} className="outline-button inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-bold"><Share2 size={14} /> WhatsApp</button>
+                </div>
               </div>
             </article>)}
           </div>
@@ -101,13 +109,23 @@ export default function OrderStatus() {
             {order.paymentUrl && <a href={order.paymentUrl} className="gold-button mt-5 inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs font-bold">
               Payer avec Wave <ArrowRight size={15} />
             </a>}
-            <p className="mt-4 text-xs leading-5 text-amber-100/70">Si Wave vous demande le montant, saisissez celui indiqué ci-dessus. Conservez la référence : votre commande reste en attente jusqu’à confirmation du paiement.</p>
+            <p className="mt-4 text-xs leading-5 text-amber-100/70">
+              Si Wave vous demande le montant, saisissez celui indiqué ci-dessus. Indiquez <strong>{order.reference}</strong> dans le motif du paiement. Si ce n’est pas possible, envoyez la capture du paiement aux organisateurs en joignant cette référence. Votre commande reste en attente jusqu’à sa validation.
+            </p>
+            {order.contactPhone.replace(/\D/g, "") && <a
+              href={`https://wa.me/${order.contactPhone.replace(/\D/g, "")}?text=${encodeURIComponent(`Bonjour, voici la capture de paiement pour la commande ${order.reference}.`)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="outline-button mt-4 inline-flex items-center gap-2 rounded-full px-5 py-3 text-xs font-bold"
+            >
+              <Share2 size={14} /> Envoyer la capture sur WhatsApp
+            </a>}
             <button onClick={() => setRefreshCount((count) => count + 1)} className="outline-button mt-4 rounded-full px-5 py-3 text-xs font-bold">
-              J’ai payé — actualiser le statut
+              Actualiser le statut
             </button>
           </>}
           {error && <p role="alert" className="mt-5 rounded-xl border border-red-300/20 bg-red-300/[.06] p-3 text-xs text-red-200">{error}</p>}
-          {order?.status === "PENDING" && order.autoVerify && <div className="mt-5 inline-flex items-center gap-2 text-xs text-slate-500"><LoaderCircle className="animate-spin" size={14} /> Vérification en cours…</div>}
+          {order?.status === "PENDING" && <div className="mt-5 inline-flex items-center gap-2 text-xs text-slate-500"><LoaderCircle className="animate-spin" size={14} />{order.autoVerify ? "Vérification en cours…" : "En attente de validation; actualisation automatique…"}</div>}
         </>}
         <div className="mt-7"><Link href="/" className="inline-flex items-center gap-2 text-xs font-semibold text-slate-400 hover:text-white"><Home size={15} /> Retour à l’accueil</Link></div>
       </section>

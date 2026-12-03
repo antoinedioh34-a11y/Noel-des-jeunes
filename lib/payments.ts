@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { PaymentStatus } from "@prisma/client";
+import { PaymentStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { sha256, ticketQrToken } from "@/lib/security";
+import { sha256, signedTicketQrToken } from "@/lib/security";
 import { WaveSession, waveRequest } from "@/lib/wave";
 
 type Recipient = {
@@ -11,6 +11,74 @@ type Recipient = {
   ticketTypeId: string;
   price: number;
 };
+
+type OrderToFinalize = {
+  id: string;
+  status: PaymentStatus;
+  totalAmount: number;
+  recipientsJson: string;
+};
+type FinalizationResult = "confirmed" | "already_paid" | "not_pending";
+
+async function finalizeOrder(
+  tx: Prisma.TransactionClient,
+  order: OrderToFinalize,
+  provider: string,
+  transactionId: string | null,
+): Promise<FinalizationResult> {
+  if (order.status === PaymentStatus.PAID) return "already_paid";
+  if (order.status !== PaymentStatus.PENDING) return "not_pending";
+
+  const updated = await tx.order.updateMany({
+    where: { id: order.id, status: PaymentStatus.PENDING },
+    data: { status: PaymentStatus.PAID },
+  });
+  if (updated.count === 0) {
+    const current = await tx.order.findUnique({ where: { id: order.id }, select: { status: true } });
+    return current?.status === PaymentStatus.PAID ? "already_paid" : "not_pending";
+  }
+
+  await tx.payment.upsert({
+    where: { orderId: order.id },
+    create: {
+      orderId: order.id,
+      provider,
+      transactionId,
+      amount: order.totalAmount,
+      status: PaymentStatus.PAID,
+      paidAt: new Date(),
+    },
+    update: { provider, transactionId, status: PaymentStatus.PAID, paidAt: new Date() },
+  });
+
+  const recipients = JSON.parse(order.recipientsJson) as Recipient[];
+  const event = await tx.eventSettings.findUnique({ where: { id: "event" } });
+  const year = event?.eventDate.getUTCFullYear() ?? new Date().getUTCFullYear();
+  for (const recipient of recipients) {
+    const counter = await tx.counter.upsert({
+      where: { id: "ticket-number" },
+      create: { id: "ticket-number", value: 1 },
+      update: { value: { increment: 1 } },
+    });
+    const ticketId = randomUUID();
+    const number = `NDJ-${year}-${String(counter.value).padStart(6, "0")}`;
+    const qrToken = signedTicketQrToken(number);
+    await tx.ticket.create({
+      data: {
+        id: ticketId,
+        number,
+        firstName: recipient.firstName,
+        lastName: recipient.lastName,
+        phone: recipient.phone,
+        price: recipient.price,
+        qrTokenHash: sha256(qrToken),
+        orderId: order.id,
+        ticketTypeId: recipient.ticketTypeId,
+      },
+    });
+  }
+  return "confirmed";
+}
 
 export async function confirmOrderFromWave(session: WaveSession): Promise<boolean> {
   if (session.payment_status !== "succeeded" || session.checkout_status !== "complete") return false;
@@ -25,49 +93,22 @@ export async function confirmOrderFromWave(session: WaveSession): Promise<boolea
     return false;
   }
 
-  await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const current = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
-    if (current.status === PaymentStatus.PAID) return;
+    return finalizeOrder(tx, current, "WAVE", session.transaction_id ?? `wave-${session.id}`);
+  });
+  return result !== "not_pending";
+}
 
-    await tx.order.update({ where: { id: order.id }, data: { status: PaymentStatus.PAID } });
-    await tx.payment.upsert({
-      where: { orderId: order.id },
-      create: {
-        orderId: order.id,
-        transactionId: session.transaction_id ?? `wave-${session.id}`,
-        amount: order.totalAmount,
-        status: PaymentStatus.PAID,
-        paidAt: new Date(),
-      },
-      update: { transactionId: session.transaction_id ?? `wave-${session.id}`, status: PaymentStatus.PAID, paidAt: new Date() },
+export async function confirmOrderManually(orderId: string): Promise<"confirmed" | "already_paid" | "not_pending" | "not_found"> {
+  return prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      select: { id: true, status: true, totalAmount: true, recipientsJson: true },
     });
-
-    const recipients = JSON.parse(current.recipientsJson) as Recipient[];
-    const event = await tx.eventSettings.findUnique({ where: { id: "event" } });
-    const year = event?.eventDate.getUTCFullYear() ?? new Date().getUTCFullYear();
-    for (const recipient of recipients) {
-      const counter = await tx.counter.upsert({
-        where: { id: "ticket-number" },
-        create: { id: "ticket-number", value: 1 },
-        update: { value: { increment: 1 } },
-      });
-      const ticketId = randomUUID();
-      await tx.ticket.create({
-        data: {
-          id: ticketId,
-          number: `NDJ-${year}-${String(counter.value).padStart(6, "0")}`,
-          firstName: recipient.firstName,
-          lastName: recipient.lastName,
-          phone: recipient.phone,
-          price: recipient.price,
-          qrTokenHash: sha256(ticketQrToken(ticketId)),
-          orderId: order.id,
-          ticketTypeId: recipient.ticketTypeId,
-        },
-      });
-    }
-  }, { isolationLevel: "Serializable" });
-  return true;
+    if (!order) return "not_found";
+    return finalizeOrder(tx, order, "WAVE_MANUAL", null);
+  });
 }
 
 export async function refreshOrderPayment(orderId: string): Promise<void> {
